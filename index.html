@@ -1,0 +1,769 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#081826">
+<title>Bataille Navale — LAN</title>
+<link rel="manifest" href="data:application/manifest+json,%7B%22name%22%3A%22Bataille%20Navale%22%2C%22short_name%22%3A%22Navale%22%2C%22start_url%22%3A%22.%22%2C%22display%22%3A%22standalone%22%2C%22background_color%22%3A%22%23081826%22%2C%22theme_color%22%3A%22%23081826%22%2C%22icons%22%3A%5B%7B%22src%22%3A%22data%3Aimage%2Fsvg%2Bxml%2C%253Csvg%2520xmlns%253D%2522http%253A%252F%252Fwww.w3.org%252F2000%252Fsvg%2522%2520viewBox%253D%25220%25200%2520192%2520192%2522%253E%253Crect%2520width%253D%2522192%2522%2520height%253D%2522192%2522%2520fill%253D%2522%2523081826%2522%252F%253E%253Ctext%2520x%253D%252296%2522%2520y%253D%2522132%2522%2520font-size%253D%2522120%2522%2520text-anchor%253D%2522middle%2522%253E%25E2%259A%2593%253C%252Ftext%253E%253C%252Fsvg%253E%22%2C%22sizes%22%3A%22192x192%22%2C%22type%22%3A%22image%2Fsvg%2Bxml%22%7D%5D%7D">
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<style>
+:root{
+  --sea:#081826; --sea-2:#0e2438; --sea-3:#13314a; --line:rgba(200,225,245,.10);
+  --foam:#e8f1f8; --foam-dim:#9fb6cb; --ink:#06121d;
+  --gold:#d9a441; --red:#e0584b; --hit:#ff6b54; --teal:#3fae9b; --steel:#7d93a8;
+  --water:#0c2236; --water-hi:#16385a;
+  --shadow:0 10px 30px rgba(0,0,0,.5);
+}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+html,body{height:100%}
+body{
+  font-family:"Segoe UI",system-ui,sans-serif;
+  background:radial-gradient(120% 90% at 50% -10%, var(--sea-2), var(--sea) 60%),var(--sea);
+  color:var(--foam); min-height:100dvh;
+  padding:env(safe-area-inset-top) 16px calc(env(safe-area-inset-bottom) + 16px);
+  overscroll-behavior:none;
+}
+.wrap{max-width:760px;margin:0 auto;min-height:100dvh;display:flex;flex-direction:column}
+.brand{font-weight:900;letter-spacing:-.03em;font-size:clamp(30px,9vw,54px);
+  line-height:.95;text-align:center;margin:18px 0 4px;font-family:"Arial Black",Arial,sans-serif}
+.brand span{color:var(--gold)}
+.tag{text-align:center;color:var(--foam-dim);font-size:13px;letter-spacing:.18em;
+  text-transform:uppercase;margin-bottom:24px}
+.card-ui{background:var(--sea-2);border:1px solid var(--line);border-radius:18px;
+  padding:22px;box-shadow:var(--shadow)}
+h2{font-size:15px;letter-spacing:.12em;text-transform:uppercase;color:var(--foam-dim);
+  margin-bottom:14px;font-weight:700}
+label{display:block;font-size:12px;letter-spacing:.08em;text-transform:uppercase;
+  color:var(--foam-dim);margin:0 0 6px}
+input{width:100%;background:var(--sea);border:1px solid var(--line);color:var(--foam);
+  font-size:17px;padding:13px 14px;border-radius:11px;outline:none;font-family:inherit}
+input:focus{border-color:var(--gold)}
+.btn{display:block;width:100%;border:none;border-radius:12px;padding:15px;font-size:16px;
+  font-weight:800;letter-spacing:.02em;cursor:pointer;color:var(--ink);
+  background:var(--gold);margin-top:14px;transition:transform .08s,filter .15s;font-family:inherit}
+.btn:active{transform:scale(.985)}
+.btn:disabled{opacity:.4;cursor:not-allowed}
+.btn.ghost{background:transparent;color:var(--foam);border:1px solid var(--line)}
+.btn.red{background:var(--red);color:#fff}
+.btn.teal{background:var(--teal);color:var(--ink)}
+.row{display:flex;gap:12px}.row>*{flex:1}
+.divider{display:flex;align-items:center;gap:12px;color:var(--foam-dim);
+  font-size:11px;letter-spacing:.2em;margin:20px 0;text-transform:uppercase}
+.divider::before,.divider::after{content:"";flex:1;height:1px;background:var(--line)}
+.hidden{display:none!important}
+.code-box{text-align:center;margin:6px 0 4px}
+.code-box .code{font-family:"Courier New",monospace;font-size:38px;font-weight:900;
+  letter-spacing:.22em;color:var(--gold)}
+#qr{display:flex;justify-content:center;margin:18px 0 6px}
+#qr canvas{border-radius:12px;border:6px solid #fff}
+.hint{font-size:13px;color:var(--foam-dim);text-align:center;line-height:1.5}
+.players{display:flex;flex-direction:column;gap:8px;margin-top:8px}
+.pl{display:flex;align-items:center;gap:10px;background:var(--sea);padding:11px 14px;
+  border-radius:11px;font-size:15px}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--teal);flex:none}
+.dot.off{background:var(--red)}
+.pl .you{margin-left:auto;font-size:11px;color:var(--gold);font-weight:800;letter-spacing:.1em}
+.pl .host{margin-left:auto;font-size:11px;color:var(--foam-dim);letter-spacing:.1em}
+
+/* ===== GRILLES ===== */
+.grid-wrap{display:flex;flex-direction:column;gap:5px}
+.grid-title{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--foam-dim);
+  display:flex;justify-content:space-between;align-items:center}
+.grid-title b{color:var(--foam)}
+.board{display:grid;grid-template-columns:18px repeat(10,1fr);grid-template-rows:18px repeat(10,1fr);
+  gap:2px;background:var(--sea-2);border:1px solid var(--line);border-radius:12px;padding:6px;
+  box-shadow:var(--shadow)}
+.lbl{display:flex;align-items:center;justify-content:center;font-size:9px;color:var(--foam-dim);font-weight:700}
+.cell{aspect-ratio:1;background:var(--water);border-radius:4px;display:flex;align-items:center;
+  justify-content:center;font-size:clamp(11px,3.4vw,18px);position:relative;cursor:default;
+  transition:background .12s;border:1px solid rgba(255,255,255,.03)}
+.cell.water{background:linear-gradient(135deg,var(--water),#0a1d2e)}
+.cell.aim{cursor:crosshair}
+.cell.aim:hover{background:var(--water-hi)}
+.cell.ship{background:linear-gradient(135deg,#8295a6,#56697a)}
+.cell.ship.sunk{background:linear-gradient(135deg,#5a2420,#3a1714)}
+.cell.miss::after{content:"";width:26%;height:26%;border-radius:50%;background:var(--foam-dim);opacity:.7}
+.cell.hit{background:radial-gradient(circle,var(--hit),#9c2f22)}
+.cell.hit::after{content:"✕";color:#fff;font-weight:900;font-size:.9em}
+.cell.sunk{background:radial-gradient(circle,#7a2c24,#3a1410)!important}
+.cell.sunk::after{content:"☠";color:#ffd2c8;font-size:.95em}
+.cell.placing{outline:2px solid var(--gold);outline-offset:-2px}
+.cell.valid{background:var(--teal)!important;opacity:.55}
+.cell.invalid{background:var(--red)!important;opacity:.5}
+
+/* ===== PLACEMENT ===== */
+#place{flex:1;display:flex;flex-direction:column;gap:14px}
+.dock{display:flex;flex-wrap:wrap;gap:8px}
+.ship-chip{background:var(--sea-2);border:1px solid var(--line);border-radius:11px;padding:8px 10px;
+  display:flex;flex-direction:column;gap:6px;cursor:pointer;min-width:0;flex:1 1 auto}
+.ship-chip.sel{border-color:var(--gold);box-shadow:0 0 0 1px var(--gold)}
+.ship-chip.done{opacity:.4}
+.ship-chip .nm{font-size:11px;color:var(--foam-dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ship-chip .seg{display:flex;gap:3px}
+.ship-chip .seg i{width:11px;height:11px;border-radius:2px;background:var(--steel)}
+.controls{display:flex;gap:10px}.controls>*{flex:1}
+.place-status{text-align:center;font-size:13px;color:var(--foam-dim);min-height:18px}
+.place-status b{color:var(--gold)}
+
+/* ===== BATAILLE ===== */
+#battle{flex:1;display:flex;flex-direction:column;gap:14px}
+.turn-banner{text-align:center;font-size:15px;font-weight:800;letter-spacing:.02em;
+  padding:11px 16px;border-radius:12px;border:1px solid var(--line);background:var(--sea-2)}
+.turn-banner.mine{border-color:var(--gold);color:var(--gold);background:rgba(217,164,65,.12)}
+.turn-banner.wait{color:var(--foam-dim)}
+.msg-line{text-align:center;font-size:13px;color:var(--foam-dim);min-height:16px}
+.msg-line b{color:var(--foam)}
+.fleet-track{display:flex;gap:6px;flex-wrap:wrap;justify-content:center;font-size:11px;color:var(--foam-dim)}
+.fleet-track .t{display:flex;align-items:center;gap:5px;background:var(--sea-2);
+  border:1px solid var(--line);border-radius:20px;padding:4px 10px}
+.fleet-track .t.sunk{opacity:.45;text-decoration:line-through;color:var(--red)}
+
+.toast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%) translateY(20px);
+  background:var(--ink);color:var(--foam);padding:13px 22px;border-radius:30px;
+  font-size:15px;font-weight:700;box-shadow:var(--shadow);opacity:0;pointer-events:none;
+  transition:.3s;z-index:50;max-width:90vw;text-align:center}
+.toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+.overlay{position:fixed;inset:0;background:rgba(4,10,18,.85);backdrop-filter:blur(4px);
+  display:flex;align-items:center;justify-content:center;padding:24px;z-index:40}
+.overlay .panel{background:var(--sea-2);border:1px solid var(--line);border-radius:18px;
+  padding:26px;max-width:420px;width:100%;text-align:center;box-shadow:var(--shadow)}
+.overlay h3{font-size:24px;font-weight:900;margin-bottom:6px}
+.big-emoji{font-size:64px;margin:8px 0}
+.foot{text-align:center;color:var(--foam-dim);font-size:11px;margin-top:18px;letter-spacing:.05em}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <!-- LOBBY -->
+  <div id="lobby">
+    <div class="brand">BATAILLE <span>NAVALE</span></div>
+    <div class="tag">2 joueurs · Réseau local</div>
+
+    <div id="home" class="card-ui">
+      <label for="name">Ton pseudo</label>
+      <input id="name" maxlength="14" placeholder="Amiral" autocomplete="off">
+      <button class="btn" id="createBtn">Créer une partie</button>
+      <div class="divider">ou</div>
+      <label for="joinCode">Rejoindre avec un code</label>
+      <input id="joinCode" maxlength="5" placeholder="ABCDE" autocomplete="off"
+        style="text-transform:uppercase;letter-spacing:.2em;font-family:'Courier New',monospace">
+      <button class="btn ghost" id="joinBtn">Rejoindre</button>
+    </div>
+
+    <div id="room" class="card-ui hidden">
+      <h2>Salon</h2>
+      <div class="code-box">
+        <div class="hint">Code de partie</div>
+        <div class="code" id="roomCode">—</div>
+      </div>
+      <div id="qr"></div>
+      <p class="hint" id="roomHint">L'adversaire scanne le QR ou tape le code sur le même réseau.</p>
+      <div class="players" id="playerList"></div>
+      <button class="btn" id="startBtn">Démarrer la partie</button>
+      <p class="hint" id="waitHint" style="margin-top:12px"></p>
+    </div>
+
+    <div class="foot">Bataille Navale · app maison pour jouer entre potes en LAN.</div>
+  </div>
+
+  <!-- PLACEMENT -->
+  <div id="place" class="hidden">
+    <div class="turn-banner mine">Place ta flotte</div>
+    <div class="grid-wrap">
+      <div class="grid-title"><span>Ta zone — <b id="placeName">toi</b></span><span id="placeLeft"></span></div>
+      <div class="board" id="placeBoard"></div>
+    </div>
+    <div class="dock" id="dock"></div>
+    <div class="controls">
+      <button class="btn ghost" id="rotateBtn">↻ Pivoter (H)</button>
+      <button class="btn ghost" id="randomBtn">🎲 Aléatoire</button>
+      <button class="btn ghost" id="clearBtn">✕ Effacer</button>
+    </div>
+    <div class="place-status" id="placeStatus"></div>
+    <button class="btn" id="readyBtn" disabled>Prêt au combat</button>
+  </div>
+
+  <!-- BATAILLE -->
+  <div id="battle" class="hidden">
+    <div class="turn-banner" id="turnBanner"></div>
+    <div class="msg-line" id="msgLine"></div>
+    <div class="grid-wrap">
+      <div class="grid-title"><span>Tir sur <b id="enemyName">l'adversaire</b></span><span id="enemyFleet"></span></div>
+      <div class="board" id="enemyBoard"></div>
+    </div>
+    <div class="fleet-track" id="enemyTrack"></div>
+    <div class="grid-wrap">
+      <div class="grid-title"><span>Ta flotte</span><span id="myFleet"></span></div>
+      <div class="board" id="myBoard"></div>
+    </div>
+  </div>
+
+</div>
+
+<div class="toast" id="toast"></div>
+<div id="overlayRoot"></div>
+
+<script>
+"use strict";
+/* =========================================================================
+   BATAILLE NAVALE — PWA WebRTC P2P (architecture étoile : l'hôte est autorité)
+   Le moteur tourne chez l'hôte. Chaque joueur place sa flotte en secret,
+   l'envoie à l'hôte, puis n'envoie que des intentions de tir ("fire").
+   L'hôte renvoie un état PERSONNALISÉ à chaque joueur pour cacher la
+   position des navires adverses (sauf navires coulés, révélés).
+   ========================================================================= */
+
+// ---------- Helpers ----------
+const $ = id => document.getElementById(id);
+const rid = (n=5)=>{const a="ABCDEFGHJKLMNPQRSTUVWXYZ23456789";let s="";for(let i=0;i<n;i++)s+=a[Math.random()*a.length|0];return s;};
+function toast(msg,ms=2200){const t=$("toast");t.textContent=msg;t.classList.add("show");clearTimeout(t._t);t._t=setTimeout(()=>t.classList.remove("show"),ms);}
+const PREFIX="navalan-";
+const N=10; // grille 10x10
+const COLS="ABCDEFGHIJ";
+const FLEET=[
+  {name:"Porte-avions",size:5},
+  {name:"Cuirassé",size:4},
+  {name:"Croiseur",size:3},
+  {name:"Sous-marin",size:3},
+  {name:"Destroyer",size:2},
+];
+function emptyGrid(fill=null){return Array.from({length:N},()=>Array.from({length:N},()=>fill));}
+
+// ---------- État réseau ----------
+let peer=null, isHost=false, myName="", myId="";
+let conns={};        // hôte: id -> DataConnection
+let hostConn=null;   // client: connexion vers l'hôte
+let lastState=null, prevPhase=null;
+
+// =========================================================================
+//  MOTEUR DE JEU (n'existe que chez l'hôte)
+// =========================================================================
+let G=null;
+function newGame(players){ // players=[{id,name},{id,name}]
+  G={
+    players: players.map(p=>({
+      id:p.id, name:p.name,
+      grid:emptyGrid(),      // r,c -> shipId | null
+      ships:[],              // {id,name,size,cells:[[r,c]],hits,sunk}
+      shots:emptyGrid(),     // tirs REÇUS sur ma grille : 'hit'|'miss'|null
+      ready:false,
+    })),
+    turn:0, phase:"place", winner:null, msg:"Chaque joueur place sa flotte.",
+  };
+  pushState();
+}
+function pIndex(id){return G.players.findIndex(p=>p.id===id);}
+
+// Réception du placement d'un joueur (validation minimale)
+function hostPlace(pid,ships){
+  if(!G||G.phase!=="place") return;
+  const p=G.players[pIndex(pid)]; if(!p||p.ready) return;
+  // validation : 5 navires, tailles attendues, dans la grille, sans chevauchement
+  const grid=emptyGrid();
+  if(!Array.isArray(ships)||ships.length!==FLEET.length) return;
+  const built=[];
+  for(let i=0;i<ships.length;i++){
+    const s=ships[i];
+    if(!s||!Array.isArray(s.cells)) return;
+    for(const [r,c] of s.cells){
+      if(r<0||r>=N||c<0||c>=N||grid[r][c]!==null) return; // hors grille ou chevauchement
+      grid[r][c]=i;
+    }
+    built.push({id:i,name:s.name,size:s.size,cells:s.cells,hits:0,sunk:false});
+  }
+  p.grid=grid; p.ships=built; p.ready=true;
+  if(G.players.every(x=>x.ready)) startBattle();
+  else { G.msg=`${p.name} est prêt. En attente de l'adversaire…`; pushState(); }
+}
+
+function startBattle(){
+  G.phase="battle";
+  G.turn=Math.random()<.5?0:1;
+  G.msg=`Le combat commence ! ${G.players[G.turn].name} ouvre le feu.`;
+  pushState();
+}
+
+function hostFire(pid,r,c){
+  if(!G||G.phase!=="battle") return;
+  const me=pIndex(pid); if(me<0||me!==G.turn) return;
+  if(r<0||r>=N||c<0||c>=N) return;
+  const enemy=G.players[1-me];
+  if(enemy.shots[r][c]!==null) return; // déjà tiré ici
+  const sid=enemy.grid[r][c];
+  let hit=false, sunkShip=null;
+  if(sid!==null){
+    enemy.shots[r][c]="hit"; hit=true;
+    const ship=enemy.ships[sid]; ship.hits++;
+    if(ship.hits>=ship.size){ship.sunk=true;sunkShip=ship;}
+  } else {
+    enemy.shots[r][c]="miss";
+  }
+  const coord=COLS[c]+(r+1);
+  // victoire ?
+  if(enemy.ships.every(s=>s.sunk)){
+    G.phase="over"; G.winner=G.players[me].name;
+    G.msg=`💥 ${coord} — ${sunkShip?sunkShip.name+" coulé ! ":""}Toute la flotte adverse est détruite !`;
+    pushState(); return;
+  }
+  if(hit){
+    G.msg = sunkShip
+      ? `💥 ${G.players[me].name} coule le ${sunkShip.name} (${coord}) ! Rejoue.`
+      : `🎯 ${G.players[me].name} touche en ${coord} ! Rejoue.`;
+    // touché = on rejoue : on ne change pas le tour
+  } else {
+    G.msg=`🌊 ${G.players[me].name} manque en ${coord}.`;
+    G.turn=1-me;
+  }
+  pushState();
+}
+
+// =========================================================================
+//  SYNCHRONISATION — état PERSONNALISÉ par joueur
+// =========================================================================
+function snapshotFor(i){
+  const me=G.players[i], enemy=G.players[1-i];
+  return {type:"state",g:{
+    phase:G.phase, turn:G.turn, winner:G.winner, msg:G.msg, myIndex:i,
+    me:{
+      name:me.name, ready:me.ready,
+      ships:me.ships.map(s=>({name:s.name,size:s.size,cells:s.cells,sunk:s.sunk})),
+      shots:me.shots,
+      shipsTotal:me.ships.length,
+      shipsSunk:me.ships.filter(s=>s.sunk).length,
+    },
+    enemy:{
+      name:enemy.name, ready:enemy.ready,
+      shots:enemy.shots, // marques que MOI j'ai faites sur la grille adverse
+      sunkShips:enemy.ships.filter(s=>s.sunk).map(s=>({name:s.name,cells:s.cells})),
+      shipsTotal:enemy.ships.length,
+      shipsSunk:enemy.ships.filter(s=>s.sunk).length,
+    },
+  }};
+}
+function pushState(){
+  G.players.forEach((p,i)=>{
+    const snap=snapshotFor(i);
+    if(p.id===myId) applyState(snap.g);
+    else if(conns[p.id]){try{conns[p.id].send(snap);}catch(e){}}
+  });
+}
+
+// =========================================================================
+//  RENDU UI
+// =========================================================================
+function showSection(name){
+  $("lobby").classList.add("hidden");
+  ["place","battle"].forEach(s=>$(s).classList.toggle("hidden",s!==name));
+}
+function applyState(g){
+  lastState=g;
+  if(g.phase==="place"){
+    if(prevPhase!=="place"){ resetPlacement(); buildPlaceUI(g); }
+    showSection("place");
+    renderPlaceStatus(g);
+  } else {
+    showSection("battle");
+    renderBattle(g);
+  }
+  if(g.phase==="over") showGameOver(g); else clearOverlay();
+  prevPhase=g.phase;
+}
+
+// ----- Construction d'une grille DOM (avec libellés) -----
+function buildBoard(el){
+  el.innerHTML="";
+  el.appendChild(cellEl("lbl",""));
+  for(let c=0;c<N;c++) el.appendChild(cellEl("lbl",COLS[c]));
+  for(let r=0;r<N;r++){
+    el.appendChild(cellEl("lbl",String(r+1)));
+    for(let c=0;c<N;c++){
+      const d=document.createElement("div");
+      d.className="cell"; d.dataset.r=r; d.dataset.c=c;
+      el.appendChild(d);
+    }
+  }
+}
+function cellEl(cls,txt){const d=document.createElement("div");d.className=cls;d.textContent=txt;return d;}
+function boardCell(el,r,c){return el.querySelector(`.cell[data-r="${r}"][data-c="${c}"]`);}
+
+// =========================================================================
+//  PHASE PLACEMENT (local au client, secret)
+// =========================================================================
+let place={ occ:emptyGrid(), placed:new Array(FLEET.length), selected:null, orient:"H", ready:false };
+
+function resetPlacement(){
+  place={ occ:emptyGrid(), placed:new Array(FLEET.length), selected:null, orient:"H", ready:false };
+}
+function shipCells(r,c,size,o){
+  const cells=[];
+  for(let i=0;i<size;i++){
+    const rr=o==="H"?r:r+i, cc=o==="H"?c+i:c;
+    if(rr<0||rr>=N||cc<0||cc>=N) return null;
+    cells.push([rr,cc]);
+  }
+  return cells;
+}
+function buildPlaceUI(g){
+  const me=g.players?null:null; // (état perso : nom dans g.me si dispo)
+  $("placeName").textContent=(g.me&&g.me.name)||myName;
+  buildBoard($("placeBoard"));
+  const board=$("placeBoard");
+  board.querySelectorAll(".cell").forEach(cell=>{
+    const r=+cell.dataset.r, c=+cell.dataset.c;
+    cell.classList.add("aim");
+    cell.onmouseenter=()=>previewPlace(r,c);
+    cell.onmouseleave=clearPreview;
+    cell.onclick=()=>placeAt(r,c);
+  });
+  $("rotateBtn").textContent=`↻ Pivoter (${place.orient})`;
+  renderDock(); renderPlaceBoard();
+}
+function renderDock(){
+  const dock=$("dock"); dock.innerHTML="";
+  FLEET.forEach((f,idx)=>{
+    const done=!!place.placed[idx];
+    const chip=document.createElement("div");
+    chip.className="ship-chip"+(place.selected===idx?" sel":"")+(done?" done":"");
+    let segs=""; for(let i=0;i<f.size;i++) segs+="<i></i>";
+    chip.innerHTML=`<div class="nm">${f.name}</div><div class="seg">${segs}</div>`;
+    chip.onclick=()=>{
+      if(place.ready) return;
+      if(done){ removeShip(idx); }
+      place.selected=idx; renderDock();
+    };
+    dock.appendChild(chip);
+  });
+}
+function removeShip(idx){
+  const s=place.placed[idx]; if(!s) return;
+  s.cells.forEach(([r,c])=>place.occ[r][c]=null);
+  place.placed[idx]=undefined;
+  renderPlaceBoard(); renderDock(); updateReady();
+}
+function placeAt(r,c){
+  if(place.ready) return;
+  // clic sur un navire déjà posé -> le reprendre
+  const occId=place.occ[r][c];
+  if(occId!==null){ removeShip(occId); place.selected=occId; renderDock(); return; }
+  if(place.selected===null){ toast("Choisis un navire à placer"); return; }
+  const idx=place.selected;
+  if(place.placed[idx]){ toast("Ce navire est déjà placé"); return; }
+  const f=FLEET[idx];
+  const cells=shipCells(r,c,f.size,place.orient);
+  if(!cells){ toast("Hors de la grille"); return; }
+  if(cells.some(([rr,cc])=>place.occ[rr][cc]!==null)){ toast("Chevauchement interdit"); return; }
+  cells.forEach(([rr,cc])=>place.occ[rr][cc]=idx);
+  place.placed[idx]={name:f.name,size:f.size,cells};
+  // sélectionner automatiquement le prochain navire non placé
+  const next=place.placed.findIndex(x=>!x);
+  place.selected=next>=0?next:null;
+  renderPlaceBoard(); renderDock(); updateReady();
+}
+function previewPlace(r,c){
+  if(place.ready||place.selected===null||place.placed[place.selected]) return;
+  clearPreview();
+  const f=FLEET[place.selected];
+  const cells=shipCells(r,c,f.size,place.orient);
+  const board=$("placeBoard");
+  if(!cells){ const cl=boardCell(board,r,c); if(cl)cl.classList.add("invalid"); return; }
+  const ok=cells.every(([rr,cc])=>place.occ[rr][cc]===null);
+  cells.forEach(([rr,cc])=>{const cl=boardCell(board,rr,cc);if(cl)cl.classList.add(ok?"valid":"invalid");});
+}
+function clearPreview(){
+  $("placeBoard").querySelectorAll(".cell.valid,.cell.invalid")
+    .forEach(c=>c.classList.remove("valid","invalid"));
+}
+function renderPlaceBoard(){
+  const board=$("placeBoard");
+  board.querySelectorAll(".cell").forEach(cell=>{
+    const r=+cell.dataset.r,c=+cell.dataset.c;
+    cell.className="cell"+(place.ready?"":" aim")+(place.occ[r][c]!==null?" ship":"");
+  });
+}
+function updateReady(){
+  const all=place.placed.every(x=>!!x);
+  $("readyBtn").disabled=!all || place.ready;
+  $("placeLeft").textContent = all?"Flotte complète":`${place.placed.filter(x=>x).length}/${FLEET.length} placés`;
+}
+function autoPlace(){
+  if(place.ready) return;
+  resetPlacement(); place.ready=false;
+  FLEET.forEach((f,idx)=>{
+    let ok=false,guard=0;
+    while(!ok&&guard++<800){
+      const o=Math.random()<.5?"H":"V";
+      const r=Math.random()*N|0,c=Math.random()*N|0;
+      const cells=shipCells(r,c,f.size,o);
+      if(cells&&cells.every(([rr,cc])=>place.occ[rr][cc]===null)){
+        cells.forEach(([rr,cc])=>place.occ[rr][cc]=idx);
+        place.placed[idx]={name:f.name,size:f.size,cells}; ok=true;
+      }
+    }
+  });
+  place.selected=null;
+  renderPlaceBoard(); renderDock(); updateReady();
+}
+function renderPlaceStatus(g){
+  const enemyReady=g.enemy&&g.enemy.ready;
+  if(place.ready){
+    $("placeStatus").innerHTML = enemyReady
+      ? "Les deux flottes sont prêtes…"
+      : `Flotte verrouillée. En attente de <b>${g.enemy?g.enemy.name:"l'adversaire"}</b>…`;
+  } else {
+    $("placeStatus").innerHTML = enemyReady
+      ? `<b>${g.enemy?g.enemy.name:"L'adversaire"}</b> est prêt. À toi !`
+      : "Place tes 5 navires, puis verrouille ta flotte.";
+  }
+}
+
+$("rotateBtn").onclick=()=>{ if(place.ready)return; place.orient=place.orient==="H"?"V":"H"; $("rotateBtn").textContent=`↻ Pivoter (${place.orient})`; };
+$("randomBtn").onclick=autoPlace;
+$("clearBtn").onclick=()=>{ if(place.ready)return; resetPlacement(); renderPlaceBoard(); renderDock(); updateReady(); $("placeStatus").textContent="Place tes 5 navires."; };
+$("readyBtn").onclick=()=>{
+  if(place.ready) return;
+  if(!place.placed.every(x=>!!x)){ toast("Place tous tes navires"); return; }
+  place.ready=true;
+  $("readyBtn").disabled=true;
+  $("rotateBtn").disabled=$("randomBtn").disabled=$("clearBtn").disabled=true;
+  renderPlaceBoard();
+  sendIntent({type:"place",ships:place.placed.map(s=>({name:s.name,size:s.size,cells:s.cells}))});
+};
+
+// =========================================================================
+//  PHASE BATAILLE
+// =========================================================================
+let battleBuilt=false;
+function renderBattle(g){
+  if(!battleBuilt){ buildBoard($("enemyBoard")); buildBoard($("myBoard")); battleBuilt=true; }
+  const myTurn=(g.turn===g.myIndex)&&g.phase==="battle";
+
+  // bannière de tour
+  const tb=$("turnBanner");
+  if(g.phase==="battle"){
+    tb.className="turn-banner "+(myTurn?"mine":"wait");
+    tb.textContent = myTurn ? "🎯 À toi de tirer !" : `⏳ Tour de ${g.enemy.name}…`;
+  } else {
+    tb.className="turn-banner"; tb.textContent="Partie terminée";
+  }
+  $("msgLine").innerHTML=g.msg||"";
+  $("enemyName").textContent=g.enemy.name;
+
+  // ----- Grille ennemie (cible) -----
+  const eb=$("enemyBoard");
+  const sunkSet=new Set();
+  g.enemy.sunkShips.forEach(s=>s.cells.forEach(([r,c])=>sunkSet.add(r+"_"+c)));
+  eb.querySelectorAll(".cell").forEach(cell=>{
+    const r=+cell.dataset.r,c=+cell.dataset.c;
+    const shot=g.enemy.shots[r][c];
+    let cls="cell";
+    if(sunkSet.has(r+"_"+c)) cls+=" sunk";
+    else if(shot==="hit") cls+=" hit";
+    else if(shot==="miss") cls+=" miss";
+    else { cls+=" water"; if(myTurn) cls+=" aim"; }
+    cell.className=cls;
+    cell.onclick = (myTurn && shot===null && !sunkSet.has(r+"_"+c))
+      ? ()=>fireAt(r,c) : null;
+  });
+  $("enemyFleet").textContent=`${g.enemy.shipsTotal-g.enemy.shipsSunk}/${g.enemy.shipsTotal} navires`;
+  renderTrack($("enemyTrack"),g.enemy.sunkShips.map(s=>s.name));
+
+  // ----- Ma flotte -----
+  const mb=$("myBoard");
+  const myShipSet=new Map();
+  g.me.ships.forEach(s=>s.cells.forEach(([r,c])=>myShipSet.set(r+"_"+c,s.sunk)));
+  mb.querySelectorAll(".cell").forEach(cell=>{
+    const r=+cell.dataset.r,c=+cell.dataset.c;
+    const shot=g.me.shots[r][c];
+    const key=r+"_"+c, isShip=myShipSet.has(key), isSunk=isShip&&myShipSet.get(key);
+    let cls="cell";
+    if(shot==="hit") cls+= isSunk?" sunk":" hit";
+    else if(shot==="miss") cls+=" miss";
+    else if(isShip) cls+=" ship";
+    else cls+=" water";
+    cell.className=cls; cell.onclick=null;
+  });
+  $("myFleet").textContent=`${g.me.shipsTotal-g.me.shipsSunk}/${g.me.shipsTotal} à flot`;
+}
+function renderTrack(el,sunkNames){
+  el.innerHTML="";
+  FLEET.forEach(f=>{
+    const sunk=sunkNames.includes(f.name);
+    const t=document.createElement("div");
+    t.className="t"+(sunk?" sunk":"");
+    t.innerHTML=`<span>${sunk?"☠":"🚢"}</span><span>${f.name}</span>`;
+    el.appendChild(t);
+  });
+}
+let fireLock=false;
+function fireAt(r,c){
+  if(fireLock) return;
+  fireLock=true; setTimeout(()=>fireLock=false,250);
+  sendIntent({type:"fire",r,c});
+}
+
+// ----- Overlays -----
+function clearOverlay(){const r=$("overlayRoot");if(r.dataset.lock!=="end")r.innerHTML="";}
+function showGameOver(g){
+  const r=$("overlayRoot");r.dataset.lock="end";
+  const iWon=g.winner===g.me.name;
+  r.innerHTML=`<div class="overlay"><div class="panel">
+    <div class="big-emoji">${iWon?"🏆":"🌊"}</div>
+    <h3>${iWon?"Victoire !":"Défaite"}</h3>
+    <p class="hint">${iWon?"Tu as coulé toute la flotte adverse.":g.winner+" a coulé toute ta flotte."}</p>
+    ${isHost?'<button class="btn" id="againBtn">Rejouer</button>'
+            :'<p class="hint" style="margin-top:14px">En attente de l\'hôte…</p>'}
+  </div></div>`;
+  if(isHost)$("againBtn").onclick=()=>{
+    r.dataset.lock="";r.innerHTML="";
+    newGame(G.players.map(p=>({id:p.id,name:p.name})));
+  };
+}
+
+// =========================================================================
+//  INTENTIONS JOUEUR
+// =========================================================================
+function sendIntent(obj){
+  if(isHost){ handleIntent(myId,obj); }
+  else if(hostConn){ hostConn.send(obj); }
+}
+function handleIntent(fromId,obj){
+  if(!G) return;
+  if(obj.type==="place") hostPlace(fromId,obj.ships);
+  else if(obj.type==="fire") hostFire(fromId,obj.r,obj.c);
+}
+
+// =========================================================================
+//  LOBBY / CONNEXIONS (identique au principe Flip 7, limité à 2 joueurs)
+// =========================================================================
+let roster=[]; // hôte: [{id,name,online}]
+function renderRoster(){
+  const list=$("playerList");list.innerHTML="";
+  roster.forEach((p,i)=>{
+    const el=document.createElement("div");el.className="pl";
+    el.innerHTML=`<span class="dot${p.online?"":" off"}"></span>${p.name}
+      ${i===0?'<span class="host">HÔTE</span>':(p.id===myId?'<span class="you">TOI</span>':'')}`;
+    list.appendChild(el);
+  });
+  if(isHost){
+    const on=roster.filter(r=>r.online).length;
+    $("startBtn").disabled=on<2;
+    $("waitHint").textContent=on<2?"Il faut 2 joueurs pour commencer.":"Adversaire connecté — à l'abordage !";
+  }
+}
+function broadcastRoster(){
+  const data={type:"roster",roster:roster.map(p=>({id:p.id,name:p.name,online:p.online}))};
+  Object.values(conns).forEach(c=>{try{c.send(data);}catch(e){}});
+}
+
+// ----- Créer (hôte) -----
+$("createBtn").onclick=()=>{
+  myName=($("name").value||"").trim()||"Hôte";
+  isHost=true;
+  const code=rid(5);
+  peer=new Peer(PREFIX+code,{debug:1});
+  peer.on("open",pid=>{
+    myId=pid;
+    roster=[{id:myId,name:myName,online:true}];
+    $("home").classList.add("hidden");
+    $("room").classList.remove("hidden");
+    $("roomCode").textContent=code;
+    $("startBtn").classList.remove("hidden");
+    drawQR(code); renderRoster();
+  });
+  peer.on("connection",setupHostConn);
+  peer.on("error",e=>{toast("Erreur : "+e.type);if(e.type==="unavailable-id")location.reload();});
+};
+function setupHostConn(conn){
+  conn.on("open",()=>{ conn.on("data",d=>onHostData(conn,d)); });
+  conn.on("close",()=>{
+    const p=roster.find(r=>r.id===conn.peer);if(p)p.online=false;
+    delete conns[conn.peer];renderRoster();broadcastRoster();
+    if(G&&G.phase!=="over") toast("Adversaire déconnecté");
+  });
+}
+function onHostData(conn,d){
+  if(d.type==="join"){
+    // limite stricte à 2 joueurs
+    const known=roster.find(r=>r.id===conn.peer);
+    if(!known && roster.filter(r=>r.online).length>=2){ try{conn.send({type:"full"});}catch(e){} return; }
+    conns[conn.peer]=conn;
+    if(!known) roster.push({id:conn.peer,name:d.name||"Joueur",online:true});
+    else { known.online=true; known.name=d.name||known.name; }
+    renderRoster();broadcastRoster();
+    if(G){ const i=pIndex(conn.peer); if(i>=0) conn.send(snapshotFor(i)); }
+  } else {
+    handleIntent(conn.peer,d);
+  }
+}
+
+// ----- Rejoindre (client) -----
+$("joinBtn").onclick=()=>joinGame(($("joinCode").value||"").trim().toUpperCase());
+function joinGame(code){
+  if(code.length<5){toast("Code à 5 caractères");return;}
+  myName=($("name").value||"").trim()||"Joueur";
+  isHost=false;
+  peer=new Peer({debug:1});
+  peer.on("open",pid=>{
+    myId=pid;
+    hostConn=peer.connect(PREFIX+code,{reliable:true});
+    hostConn.on("open",()=>{
+      hostConn.send({type:"join",name:myName});
+      $("home").classList.add("hidden");
+      $("room").classList.remove("hidden");
+      $("roomCode").textContent=code;
+      $("startBtn").classList.add("hidden");
+      $("qr").classList.add("hidden");
+      $("roomHint").textContent="Connecté ! En attente du lancement par l'hôte…";
+    });
+    hostConn.on("data",onClientData);
+    hostConn.on("close",()=>toast("Connexion à l'hôte perdue"));
+  });
+  peer.on("error",e=>{
+    if(e.type==="peer-unavailable")toast("Partie introuvable. Vérifie le code.");
+    else toast("Erreur : "+e.type);
+  });
+}
+function onClientData(d){
+  if(d.type==="roster"){roster=d.roster;renderRoster();}
+  else if(d.type==="state"){applyState(d.g);}
+  else if(d.type==="full"){toast("Partie déjà complète (2 joueurs).");}
+}
+
+// ----- Démarrer (hôte) -----
+$("startBtn").onclick=()=>{
+  const on=roster.filter(r=>r.online);
+  if(on.length<2){toast("Il faut 2 joueurs");return;}
+  battleBuilt=false; prevPhase=null;
+  newGame(on.slice(0,2).map(p=>({id:p.id,name:p.name})));
+};
+
+// ----- QR -----
+function drawQR(code){
+  const url=location.href.split("#")[0].split("?")[0]+"?join="+code;
+  $("qr").innerHTML="";
+  if(typeof QRCode==="undefined"){$("qr").classList.add("hidden");return;}
+  new QRCode($("qr"),{text:url,width:180,height:180,
+    colorDark:"#081826",colorLight:"#ffffff",correctLevel:QRCode.CorrectLevel.M});
+}
+
+// ----- Auto-join depuis QR (?join=CODE) -----
+window.addEventListener("load",()=>{
+  const m=new URLSearchParams(location.search).get("join");
+  if(m){$("joinCode").value=m.toUpperCase();$("name").focus();
+    toast("Entre ton pseudo puis Rejoindre");}
+});
+
+// ----- Service worker minimal (offline shell) -----
+if("serviceWorker"in navigator){
+  const sw=`self.addEventListener("install",e=>self.skipWaiting());
+    self.addEventListener("activate",e=>self.clients.claim());
+    self.addEventListener("fetch",e=>{});`;
+  const url=URL.createObjectURL(new Blob([sw],{type:"text/javascript"}));
+  navigator.serviceWorker.register(url).catch(()=>{});
+}
+</script>
+</body>
+</html>
