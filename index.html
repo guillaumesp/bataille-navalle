@@ -106,6 +106,7 @@ input:focus{border-color:var(--gold)}
 .controls{display:flex;gap:10px}.controls>*{flex:1}
 .place-status{text-align:center;font-size:13px;color:var(--foam-dim);min-height:18px}
 .place-status b{color:var(--gold)}
+.btn.ghost.active{border-color:var(--gold);color:var(--gold);box-shadow:0 0 0 1px var(--gold)}
 
 /* ===== BATAILLE ===== */
 #battle{flex:1;display:flex;flex-direction:column;gap:14px}
@@ -178,10 +179,14 @@ input:focus{border-color:var(--gold)}
     </div>
     <div class="dock" id="dock"></div>
     <div class="controls">
-      <button class="btn ghost" id="rotateBtn">↻ Pivoter (H)</button>
+      <button class="btn ghost" id="horizBtn">↔ Horizontal</button>
+      <button class="btn ghost" id="vertBtn">↕ Vertical</button>
+    </div>
+    <div class="controls">
       <button class="btn ghost" id="randomBtn">🎲 Aléatoire</button>
       <button class="btn ghost" id="clearBtn">✕ Effacer</button>
     </div>
+    <button class="btn teal hidden" id="confirmBtn">✓ Placer le navire</button>
     <div class="place-status" id="placeStatus"></div>
     <button class="btn" id="readyBtn" disabled>Prêt au combat</button>
   </div>
@@ -392,10 +397,10 @@ function boardCell(el,r,c){return el.querySelector(`.cell[data-r="${r}"][data-c=
 // =========================================================================
 //  PHASE PLACEMENT (local au client, secret)
 // =========================================================================
-let place={ occ:emptyGrid(), placed:new Array(FLEET.length), selected:null, orient:"H", ready:false };
+let place={ occ:emptyGrid(), placed:new Array(FLEET.length), selected:null, orient:"H", ready:false, pending:null };
 
 function resetPlacement(){
-  place={ occ:emptyGrid(), placed:new Array(FLEET.length), selected:null, orient:"H", ready:false };
+  place={ occ:emptyGrid(), placed:new Array(FLEET.length), selected:null, orient:"H", ready:false, pending:null };
 }
 function shipCells(r,c,size,o){
   const cells=[];
@@ -418,8 +423,9 @@ function buildPlaceUI(g){
     cell.onmouseleave=clearPreview;
     cell.onclick=()=>placeAt(r,c);
   });
-  $("rotateBtn").textContent=`↻ Pivoter (${place.orient})`;
-  renderDock(); renderPlaceBoard();
+  $("horizBtn").disabled=$("vertBtn").disabled=$("randomBtn").disabled=$("clearBtn").disabled=false;
+  renderOrientButtons();
+  renderDock(); renderPlaceBoard(); updateConfirm();
 }
 function renderDock(){
   const dock=$("dock"); dock.innerHTML="";
@@ -432,7 +438,8 @@ function renderDock(){
     chip.onclick=()=>{
       if(place.ready) return;
       if(done){ removeShip(idx); }
-      place.selected=idx; renderDock();
+      place.selected=idx; place.pending=null;
+      renderDock(); renderPlaceBoard(); updateConfirm();
     };
     dock.appendChild(chip);
   });
@@ -447,23 +454,50 @@ function placeAt(r,c){
   if(place.ready) return;
   // clic sur un navire déjà posé -> le reprendre
   const occId=place.occ[r][c];
-  if(occId!==null){ removeShip(occId); place.selected=occId; renderDock(); return; }
+  if(occId!==null){ removeShip(occId); place.selected=occId; place.pending=null; renderDock(); renderPlaceBoard(); updateConfirm(); return; }
   if(place.selected===null){ toast("Choisis un navire à placer"); return; }
-  const idx=place.selected;
-  if(place.placed[idx]){ toast("Ce navire est déjà placé"); return; }
-  const f=FLEET[idx];
-  const cells=shipCells(r,c,f.size,place.orient);
-  if(!cells){ toast("Hors de la grille"); return; }
-  if(cells.some(([rr,cc])=>place.occ[rr][cc]!==null)){ toast("Chevauchement interdit"); return; }
+  // positionne (ou déplace) l'aperçu du navire courant ; la pose se fait via Valider
+  place.pending=[r,c];
+  renderPlaceBoard(); updateConfirm();
+}
+// ----- Aperçu / validation du navire en cours -----
+function pendingCells(){
+  if(place.pending===null||place.selected===null) return null;
+  const f=FLEET[place.selected];
+  return shipCells(place.pending[0],place.pending[1],f.size,place.orient);
+}
+function pendingValid(){
+  const cells=pendingCells();
+  return !!cells && cells.every(([rr,cc])=>place.occ[rr][cc]===null);
+}
+function confirmPlace(){
+  if(place.ready||!pendingValid()){ if(!place.ready) toast("Position bloquée — pivote ou déplace"); return; }
+  const idx=place.selected, f=FLEET[idx], cells=pendingCells();
   cells.forEach(([rr,cc])=>place.occ[rr][cc]=idx);
   place.placed[idx]={name:f.name,size:f.size,cells};
-  // sélectionner automatiquement le prochain navire non placé
-  const next=place.placed.findIndex(x=>!x);
-  place.selected=next>=0?next:null;
-  renderPlaceBoard(); renderDock(); updateReady();
+  // pas de sélection automatique : le joueur choisit lui-même le prochain navire
+  place.pending=null; place.selected=null;
+  renderPlaceBoard(); renderDock(); updateReady(); updateConfirm();
+}
+function updateConfirm(){
+  const has = !place.ready && place.pending!==null && place.selected!==null;
+  const btn=$("confirmBtn");
+  btn.classList.toggle("hidden",!has);
+  if(!has) return;
+  const ok=pendingValid();
+  btn.disabled=!ok;
+  btn.textContent = ok ? `✓ Placer le ${FLEET[place.selected].name}` : "✗ Position bloquée";
+}
+function renderOrientButtons(){
+  $("horizBtn").classList.toggle("active",place.orient==="H");
+  $("vertBtn").classList.toggle("active",place.orient==="V");
+}
+function setOrient(o){
+  if(place.ready) return;
+  place.orient=o; renderOrientButtons(); renderPlaceBoard(); updateConfirm();
 }
 function previewPlace(r,c){
-  if(place.ready||place.selected===null||place.placed[place.selected]) return;
+  if(place.ready||place.selected===null||place.placed[place.selected]||place.pending!==null) return;
   clearPreview();
   const f=FLEET[place.selected];
   const cells=shipCells(r,c,f.size,place.orient);
@@ -481,6 +515,21 @@ function renderPlaceBoard(){
   board.querySelectorAll(".cell").forEach(cell=>{
     const r=+cell.dataset.r,c=+cell.dataset.c;
     cell.className="cell"+(place.ready?"":" aim")+(place.occ[r][c]!==null?" ship":"");
+  });
+  // aperçu du navire en cours : vert si libre, rouge sur chaque case en conflit / hors grille
+  if(place.ready||place.pending===null||place.selected===null) return;
+  const f=FLEET[place.selected], [pr,pc]=place.pending;
+  let offGrid=false; const segs=[];
+  for(let i=0;i<f.size;i++){
+    const rr=place.orient==="H"?pr:pr+i, cc=place.orient==="H"?pc+i:pc;
+    if(rr<0||rr>=N||cc<0||cc>=N){ offGrid=true; continue; }
+    segs.push([rr,cc]);
+  }
+  segs.forEach(([rr,cc])=>{
+    const cl=boardCell(board,rr,cc); if(!cl) return;
+    const conflict = offGrid || place.occ[rr][cc]!==null;
+    cl.classList.remove("ship");
+    cl.classList.add(conflict?"invalid":"valid");
   });
 }
 function updateReady(){
@@ -503,8 +552,8 @@ function autoPlace(){
       }
     }
   });
-  place.selected=null;
-  renderPlaceBoard(); renderDock(); updateReady();
+  place.selected=null; place.pending=null;
+  renderPlaceBoard(); renderDock(); updateReady(); updateConfirm();
 }
 function renderPlaceStatus(g){
   const enemyReady=g.enemy&&g.enemy.ready;
@@ -519,15 +568,18 @@ function renderPlaceStatus(g){
   }
 }
 
-$("rotateBtn").onclick=()=>{ if(place.ready)return; place.orient=place.orient==="H"?"V":"H"; $("rotateBtn").textContent=`↻ Pivoter (${place.orient})`; };
+$("horizBtn").onclick=()=>setOrient("H");
+$("vertBtn").onclick=()=>setOrient("V");
+$("confirmBtn").onclick=confirmPlace;
 $("randomBtn").onclick=autoPlace;
-$("clearBtn").onclick=()=>{ if(place.ready)return; resetPlacement(); renderPlaceBoard(); renderDock(); updateReady(); $("placeStatus").textContent="Place tes 5 navires."; };
+$("clearBtn").onclick=()=>{ if(place.ready)return; resetPlacement(); renderOrientButtons(); renderPlaceBoard(); renderDock(); updateReady(); updateConfirm(); $("placeStatus").textContent="Place tes 5 navires."; };
 $("readyBtn").onclick=()=>{
   if(place.ready) return;
   if(!place.placed.every(x=>!!x)){ toast("Place tous tes navires"); return; }
-  place.ready=true;
+  place.ready=true; place.pending=null;
   $("readyBtn").disabled=true;
-  $("rotateBtn").disabled=$("randomBtn").disabled=$("clearBtn").disabled=true;
+  $("horizBtn").disabled=$("vertBtn").disabled=$("randomBtn").disabled=$("clearBtn").disabled=true;
+  updateConfirm();
   renderPlaceBoard();
   sendIntent({type:"place",ships:place.placed.map(s=>({name:s.name,size:s.size,cells:s.cells}))});
 };
