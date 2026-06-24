@@ -657,7 +657,7 @@ function fireAt(r,c){
 }
 
 // ----- Overlays -----
-function clearOverlay(){const r=$("overlayRoot");if(r.dataset.lock!=="end")r.innerHTML="";}
+function clearOverlay(){const r=$("overlayRoot");r.dataset.lock="";r.innerHTML="";}
 function showGameOver(g){
   const r=$("overlayRoot");r.dataset.lock="end";
   const iWon=g.winner===g.me.name;
