@@ -121,6 +121,20 @@ input:focus{border-color:var(--gold)}
   border:1px solid var(--line);border-radius:20px;padding:4px 10px}
 .fleet-track .t.sunk{opacity:.45;text-decoration:line-through;color:var(--red)}
 
+/* ===== CARROUSEL DE GRILLES (une seule grille visible -> pas de scroll-y) ===== */
+.boards-viewport{overflow:hidden;position:relative}
+.boards-track{display:flex;width:100%;will-change:transform;
+  transition:transform .45s cubic-bezier(.5,0,.2,1);touch-action:pan-y}
+.board-slide{flex:0 0 100%;min-width:0;display:flex;flex-direction:column;gap:10px;padding:0 1px}
+.board-tabs{display:flex;gap:8px}
+.board-tab{flex:1;background:var(--sea-2);border:1px solid var(--line);color:var(--foam-dim);
+  border-radius:11px;padding:10px;font-size:13px;font-weight:800;letter-spacing:.02em;
+  cursor:pointer;font-family:inherit;transition:border-color .15s,color .15s,background .15s}
+.board-tab.active{border-color:var(--gold);color:var(--gold);background:rgba(217,164,65,.12)}
+.board-tab .pip{display:inline-block;width:7px;height:7px;border-radius:50%;
+  background:var(--gold);margin-left:7px;vertical-align:middle;animation:pip 1.1s ease-in-out infinite}
+@keyframes pip{0%,100%{opacity:1}50%{opacity:.25}}
+
 .toast{position:fixed;left:50%;bottom:26px;transform:translateX(-50%) translateY(20px);
   background:var(--ink);color:var(--foam);padding:13px 22px;border-radius:30px;
   font-size:15px;font-weight:700;box-shadow:var(--shadow);opacity:0;pointer-events:none;
@@ -195,14 +209,26 @@ input:focus{border-color:var(--gold)}
   <div id="battle" class="hidden">
     <div class="turn-banner" id="turnBanner"></div>
     <div class="msg-line" id="msgLine"></div>
-    <div class="grid-wrap">
-      <div class="grid-title"><span>Tir sur <b id="enemyName">l'adversaire</b></span><span id="enemyFleet"></span></div>
-      <div class="board" id="enemyBoard"></div>
+    <div class="boards-viewport" id="boardsViewport">
+      <div class="boards-track" id="boardsTrack">
+        <div class="board-slide">
+          <div class="grid-wrap">
+            <div class="grid-title"><span>Tir sur <b id="enemyName">l'adversaire</b></span><span id="enemyFleet"></span></div>
+            <div class="board" id="enemyBoard"></div>
+          </div>
+          <div class="fleet-track" id="enemyTrack"></div>
+        </div>
+        <div class="board-slide">
+          <div class="grid-wrap">
+            <div class="grid-title"><span>Ta flotte</span><span id="myFleet"></span></div>
+            <div class="board" id="myBoard"></div>
+          </div>
+        </div>
+      </div>
     </div>
-    <div class="fleet-track" id="enemyTrack"></div>
-    <div class="grid-wrap">
-      <div class="grid-title"><span>Ta flotte</span><span id="myFleet"></span></div>
-      <div class="board" id="myBoard"></div>
+    <div class="board-tabs" id="boardTabs">
+      <button class="board-tab" type="button" data-i="0">🎯 Cible</button>
+      <button class="board-tab" type="button" data-i="1">🚢 Ma flotte</button>
     </div>
   </div>
 
@@ -366,7 +392,7 @@ function showSection(name){
 function applyState(g){
   lastState=g;
   if(g.phase==="place"){
-    if(prevPhase!=="place"){ resetPlacement(); buildPlaceUI(g); }
+    if(prevPhase!=="place"){ resetPlacement(); buildPlaceUI(g); lastMyTurn=null; }
     showSection("place");
     renderPlaceStatus(g);
   } else {
@@ -589,8 +615,17 @@ $("readyBtn").onclick=()=>{
 // =========================================================================
 let battleBuilt=false;
 function renderBattle(g){
-  if(!battleBuilt){ buildBoard($("enemyBoard")); buildBoard($("myBoard")); battleBuilt=true; }
+  if(!battleBuilt){ buildBoard($("enemyBoard")); buildBoard($("myBoard")); battleBuilt=true; lastMyTurn=null; }
   const myTurn=(g.turn===g.myIndex)&&g.phase==="battle";
+
+  // bascule auto : à toi -> la cible (grille 0) ; à l'adversaire -> ta flotte (grille 1)
+  if(g.phase==="battle"){
+    if(lastMyTurn===null) setBoardIndex(myTurn?0:1,false);
+    else if(myTurn!==lastMyTurn) setBoardIndex(myTurn?0:1);
+    lastMyTurn=myTurn;
+    $("boardTabs").querySelector('.board-tab[data-i="0"]').innerHTML =
+      myTurn ? '🎯 Cible <span class="pip"></span>' : '🎯 Cible';
+  }
 
   // bannière de tour
   const tb=$("turnBanner");
@@ -655,6 +690,51 @@ function fireAt(r,c){
   fireLock=true; setTimeout(()=>fireLock=false,250);
   sendIntent({type:"fire",r,c});
 }
+
+// ----- Carrousel des deux grilles (transform translateX) -----
+let boardIndex=0, lastMyTurn=null;
+function setBoardIndex(i,animate=true){
+  i=Math.max(0,Math.min(1,i));
+  boardIndex=i;
+  const track=$("boardsTrack");
+  if(!animate) track.style.transition="none";
+  track.style.transform=`translateX(${-i*100}%)`;
+  if(!animate){ track.offsetHeight; track.style.transition=""; } // reflow puis on rétablit la transition
+  document.querySelectorAll(".board-tab")
+    .forEach(t=>t.classList.toggle("active",+t.dataset.i===i));
+}
+(function initBoardSlider(){
+  document.querySelectorAll(".board-tab")
+    .forEach(t=>t.onclick=()=>setBoardIndex(+t.dataset.i));
+  const vp=$("boardsViewport"), track=$("boardsTrack");
+  let startX=null,startY=null,dx=0,dragging=false;
+  vp.addEventListener("touchstart",e=>{
+    startX=e.touches[0].clientX; startY=e.touches[0].clientY; dx=0; dragging=false;
+  },{passive:true});
+  vp.addEventListener("touchmove",e=>{
+    if(startX===null) return;
+    dx=e.touches[0].clientX-startX;
+    if(!dragging){
+      if(Math.abs(dx)<Math.abs(e.touches[0].clientY-startY)) { startX=null; return; } // geste vertical
+      dragging=true; track.style.transition="none";
+    }
+    const w=vp.clientWidth||1;
+    let pct=-boardIndex*100 + dx/w*100;
+    pct=Math.max(-100,Math.min(0,pct));
+    track.style.transform=`translateX(${pct}%)`;
+  },{passive:true});
+  vp.addEventListener("touchend",()=>{
+    if(startX===null){ return; }
+    track.style.transition="";
+    if(dragging){
+      if(dx<-40) setBoardIndex(1);
+      else if(dx>40) setBoardIndex(0);
+      else setBoardIndex(boardIndex);
+    }
+    startX=null; dragging=false;
+  });
+  setBoardIndex(0,false);
+})();
 
 // ----- Overlays -----
 function clearOverlay(){const r=$("overlayRoot");r.dataset.lock="";r.innerHTML="";}
