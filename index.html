@@ -92,6 +92,14 @@ input:focus{border-color:var(--gold)}
 .cell.placing{outline:2px solid var(--gold);outline-offset:-2px}
 .cell.valid{background:var(--teal)!important;opacity:.55}
 .cell.invalid{background:var(--red)!important;opacity:.5}
+/* Tir adverse qui vient d'arriver sur MA grille : on le met en évidence */
+@keyframes incoming{
+  0%{box-shadow:0 0 0 0 rgba(255,214,64,.95);transform:scale(1)}
+  35%{transform:scale(1.12)}
+  70%{box-shadow:0 0 0 12px rgba(255,214,64,0)}
+  100%{box-shadow:0 0 0 0 rgba(255,214,64,0);transform:scale(1)}
+}
+.cell.justfired{animation:incoming 1.3s ease-out;z-index:3;outline:2px solid var(--gold);outline-offset:-2px}
 
 /* ===== PLACEMENT ===== */
 #place{flex:1;display:flex;flex-direction:column;gap:14px}
@@ -179,6 +187,7 @@ input:focus{border-color:var(--gold)}
       <div class="players" id="playerList"></div>
       <button class="btn" id="startBtn">Démarrer la partie</button>
       <p class="hint" id="waitHint" style="margin-top:12px"></p>
+      <button class="btn ghost" id="leaveBtn" style="margin-top:14px">Quitter la partie</button>
     </div>
 
     <div class="foot">Bataille Navale · app maison pour jouer entre potes en LAN.</div>
@@ -268,6 +277,29 @@ let peer=null, isHost=false, myName="", myId="";
 let conns={};        // hôte: id -> DataConnection
 let hostConn=null;   // client: connexion vers l'hôte
 let lastState=null, prevPhase=null;
+
+// ---------- Persistance / reconnexion ----------
+let currentCode="";           // identifiant de la partie en cours
+let clientPeerId="";          // id PeerJS STABLE du client (pour être reconnu par l'hôte au retour)
+let established=false;         // true une fois la 1re connexion réussie
+let reconnecting=false;       // une boucle de reconnexion est-elle active ?
+let reconnectAttempts=0;
+const SKEY="navalan-session", GKEY="navalan-game";
+
+function saveSession(){
+  if(!currentCode) return;
+  try{localStorage.setItem(SKEY,JSON.stringify({code:currentCode,isHost,myName,clientPeerId}));}catch(e){}
+}
+function loadSession(){ try{return JSON.parse(localStorage.getItem(SKEY)||"null");}catch(e){return null;} }
+function clearSession(){ try{localStorage.removeItem(SKEY);localStorage.removeItem(GKEY);}catch(e){} }
+// L'hôte détient le moteur : on sauvegarde l'état complet pour survivre à un reload de l'hôte.
+function saveGame(){ if(isHost&&G&&currentCode){ try{localStorage.setItem(GKEY,JSON.stringify(G));}catch(e){} } }
+function loadGame(){ try{return JSON.parse(localStorage.getItem(GKEY)||"null");}catch(e){return null;} }
+// L'URL reflète l'identifiant de la partie -> reload = même partie, et le lien est partageable.
+function updateURL(){ if(!currentCode) return; try{history.replaceState(null,"",location.pathname+"?g="+currentCode);}catch(e){} }
+function clearURL(){ try{history.replaceState(null,"",location.pathname);}catch(e){} }
+function newClientId(){ return PREFIX+"c-"+rid(10).toLowerCase(); }
+function backToLobby(){ clearSession(); clearURL(); try{peer&&peer.destroy();}catch(e){} location.reload(); }
 
 // =========================================================================
 //  MOTEUR DE JEU (n'existe que chez l'hôte)
@@ -380,6 +412,7 @@ function pushState(){
     if(p.id===myId) applyState(snap.g);
     else if(conns[p.id]){try{conns[p.id].send(snap);}catch(e){}}
   });
+  saveGame();
 }
 
 // =========================================================================
@@ -392,7 +425,11 @@ function showSection(name){
 function applyState(g){
   lastState=g;
   if(g.phase==="place"){
-    if(prevPhase!=="place"){ resetPlacement(); buildPlaceUI(g); lastMyTurn=null; }
+    if(prevPhase!=="place"){
+      resetPlacement(); buildPlaceUI(g); lastMyTurn=null;
+      // Reconnexion pendant le placement : la flotte était déjà verrouillée côté hôte -> on la restaure.
+      if(g.me&&g.me.ready&&Array.isArray(g.me.ships)&&g.me.ships.length) restoreLockedPlacement(g);
+    }
     showSection("place");
     renderPlaceStatus(g);
   } else {
@@ -581,6 +618,19 @@ function autoPlace(){
   place.selected=null; place.pending=null;
   renderPlaceBoard(); renderDock(); updateReady(); updateConfirm();
 }
+// Restaure une flotte déjà verrouillée (utilisé lors d'une reconnexion en phase placement).
+function restoreLockedPlacement(g){
+  resetPlacement();
+  (g.me.ships||[]).forEach((s,idx)=>{
+    if(!s||!Array.isArray(s.cells)) return;
+    place.placed[idx]={name:s.name,size:s.size,cells:s.cells};
+    s.cells.forEach(([r,c])=>{ place.occ[r][c]=idx; });
+  });
+  place.ready=true; place.selected=null; place.pending=null;
+  $("readyBtn").disabled=true;
+  $("horizBtn").disabled=$("vertBtn").disabled=$("randomBtn").disabled=$("clearBtn").disabled=true;
+  renderPlaceBoard(); renderDock(); updateReady(); updateConfirm();
+}
 function renderPlaceStatus(g){
   const enemyReady=g.enemy&&g.enemy.ready;
   if(place.ready){
@@ -618,10 +668,27 @@ function renderBattle(g){
   if(!battleBuilt){ buildBoard($("enemyBoard")); buildBoard($("myBoard")); battleBuilt=true; lastMyTurn=null; }
   const myTurn=(g.turn===g.myIndex)&&g.phase==="battle";
 
+  // Détection des tirs que l'ADVERSAIRE vient de faire sur MA grille (nouvelles cases par rapport au rendu précédent)
+  const curMyShots=new Set();
+  for(let r=0;r<N;r++)for(let c=0;c<N;c++) if(g.me.shots[r][c]) curMyShots.add(r+"_"+c);
+  const incoming = prevMyShots ? [...curMyShots].filter(k=>!prevMyShots.has(k)) : [];
+  prevMyShots=curMyShots;
+
   // bascule auto : à toi -> la cible (grille 0) ; à l'adversaire -> ta flotte (grille 1)
   if(g.phase==="battle"){
-    if(lastMyTurn===null) setBoardIndex(myTurn?0:1,false);
-    else if(myTurn!==lastMyTurn) setBoardIndex(myTurn?0:1);
+    const target=myTurn?0:1;
+    if(incoming.length){
+      // L'adversaire vient de tirer : on montre TA flotte pour voir où, puis (si c'est à toi) on
+      // laisse un délai avant de rebasculer sur la grille de tir.
+      clearTimeout(revealTimer);
+      setBoardIndex(1, lastMyTurn!==null);
+      if(target===0){
+        revealTimer=setTimeout(()=>{ setBoardIndex(0); },FIRE_REVEAL_MS);
+      }
+    } else {
+      if(lastMyTurn===null) setBoardIndex(target,false);
+      else if(myTurn!==lastMyTurn) setBoardIndex(target);
+    }
     lastMyTurn=myTurn;
     $("boardTabs").querySelector('.board-tab[data-i="0"]').innerHTML =
       myTurn ? '🎯 Cible <span class="pip"></span>' : '🎯 Cible';
@@ -673,6 +740,15 @@ function renderBattle(g){
     cell.className=cls; cell.onclick=null;
   });
   $("myFleet").textContent=`${g.me.shipsTotal-g.me.shipsSunk}/${g.me.shipsTotal} à flot`;
+
+  // Met en évidence, avec une animation, la (les) case(s) que l'adversaire vient de viser.
+  if(incoming.length){
+    incoming.forEach(k=>{
+      const [r,c]=k.split("_");
+      const cl=boardCell($("myBoard"),+r,+c);
+      if(cl) cl.classList.add("justfired");
+    });
+  }
 }
 function renderTrack(el,sunkNames){
   el.innerHTML="";
@@ -693,6 +769,8 @@ function fireAt(r,c){
 
 // ----- Carrousel des deux grilles (transform translateX) -----
 let boardIndex=0, lastMyTurn=null;
+let prevMyShots=null, revealTimer=null;
+const FIRE_REVEAL_MS=1500; // temps d'affichage du tir adverse sur ta grille avant de rebasculer
 function setBoardIndex(i,animate=true){
   i=Math.max(0,Math.min(1,i));
   boardIndex=i;
@@ -747,11 +825,13 @@ function showGameOver(g){
     <p class="hint">${iWon?"Tu as coulé toute la flotte adverse.":g.winner+" a coulé toute ta flotte."}</p>
     ${isHost?'<button class="btn" id="againBtn">Rejouer</button>'
             :'<p class="hint" style="margin-top:14px">En attente de l\'hôte…</p>'}
+    <button class="btn ghost" id="quitBtn" style="margin-top:10px">Quitter</button>
   </div></div>`;
   if(isHost)$("againBtn").onclick=()=>{
     r.dataset.lock="";r.innerHTML="";
     newGame(G.players.map(p=>({id:p.id,name:p.name})));
   };
+  $("quitBtn").onclick=()=>backToLobby();
 }
 
 // =========================================================================
@@ -794,20 +874,52 @@ function broadcastRoster(){
 $("createBtn").onclick=()=>{
   myName=($("name").value||"").trim()||"Hôte";
   isHost=true;
-  const code=rid(5);
+  G=null;                       // nouvelle partie -> pas d'état à reprendre
+  startHostPeer(rid(5));
+};
+// Démarre (ou reprend) le peer de l'hôte. L'id PeerJS est dérivé du code -> stable entre reloads.
+function startHostPeer(code){
+  currentCode=code;
+  const resuming=!!G;           // si G existe déjà, on reprend une partie en cours
+  try{peer&&peer.destroy();}catch(e){}
   peer=new Peer(PREFIX+code,{debug:1});
   peer.on("open",pid=>{
-    myId=pid;
-    roster=[{id:myId,name:myName,online:true}];
+    myId=pid; reconnectAttempts=0; established=true;
     $("home").classList.add("hidden");
     $("room").classList.remove("hidden");
     $("roomCode").textContent=code;
     $("startBtn").classList.remove("hidden");
-    drawQR(code); renderRoster();
+    $("qr").classList.remove("hidden");
+    drawQR(code);
+    if(resuming){
+      // reconstruit le roster depuis l'état sauvegardé (les autres reviendront se connecter)
+      roster=G.players.map(p=>({id:p.id,name:p.name,online:p.id===myId}));
+      renderRoster();
+      prevPhase=null; battleBuilt=false; lastMyTurn=null; prevMyShots=null;
+      const hi=pIndex(myId);
+      if(hi>=0) applyState(snapshotFor(hi).g);
+    } else {
+      roster=[{id:myId,name:myName,online:true}];
+      renderRoster();
+    }
+    saveSession(); updateURL();
   });
   peer.on("connection",setupHostConn);
-  peer.on("error",e=>{toast("Erreur : "+e.type);if(e.type==="unavailable-id")location.reload();});
-};
+  peer.on("disconnected",()=>{ if(!peer.destroyed){ try{peer.reconnect();}catch(e){} } });
+  peer.on("error",e=>{
+    if(e.type==="unavailable-id"){
+      if(G){ retryHostPeer(code); }            // reprise : l'id est encore occupé par le fantôme -> on réessaie
+      else { startHostPeer(rid(5)); }          // collision sur une nouvelle partie -> nouveau code
+    } else {
+      toast("Erreur : "+e.type);
+    }
+  });
+}
+function retryHostPeer(code){
+  if(reconnectAttempts>=6){ toast("Impossible de reprendre la partie."); return; }
+  const wait=Math.min(16000,700*Math.pow(2,reconnectAttempts++));
+  setTimeout(()=>startHostPeer(code),wait);
+}
 function setupHostConn(conn){
   conn.on("open",()=>{ conn.on("data",d=>onHostData(conn,d)); });
   conn.on("close",()=>{
@@ -837,26 +949,63 @@ function joinGame(code){
   if(code.length<5){toast("Code à 5 caractères");return;}
   myName=($("name").value||"").trim()||"Joueur";
   isHost=false;
-  peer=new Peer({debug:1});
-  peer.on("open",pid=>{
-    myId=pid;
-    hostConn=peer.connect(PREFIX+code,{reliable:true});
-    hostConn.on("open",()=>{
-      hostConn.send({type:"join",name:myName});
-      $("home").classList.add("hidden");
-      $("room").classList.remove("hidden");
-      $("roomCode").textContent=code;
-      $("startBtn").classList.add("hidden");
-      $("qr").classList.add("hidden");
-      $("roomHint").textContent="Connecté ! En attente du lancement par l'hôte…";
-    });
-    hostConn.on("data",onClientData);
-    hostConn.on("close",()=>toast("Connexion à l'hôte perdue"));
-  });
+  currentCode=code;
+  established=false;
+  if(!clientPeerId) clientPeerId=newClientId(); // id STABLE -> l'hôte nous reconnaît au retour
+  startClientPeer(code);
+}
+// Crée le peer client (id stable) puis se connecte à l'hôte.
+function startClientPeer(code){
+  currentCode=code;
+  try{peer&&peer.destroy();}catch(e){}
+  peer=new Peer(clientPeerId,{debug:1});
+  peer.on("open",pid=>{ myId=pid; connectToHost(code); });
+  peer.on("disconnected",()=>{ if(!peer.destroyed){ try{peer.reconnect();}catch(e){} } });
   peer.on("error",e=>{
-    if(e.type==="peer-unavailable")toast("Partie introuvable. Vérifie le code.");
-    else toast("Erreur : "+e.type);
+    if(e.type==="unavailable-id"){
+      // notre id stable est encore occupé (autre onglet / fantôme) -> on en génère un neuf
+      clientPeerId=newClientId(); saveSession();
+      startClientPeer(code);
+    } else if(e.type==="peer-unavailable"){
+      if(established) return;                 // la boucle de reconnexion s'en charge
+      toast("Partie introuvable. Vérifie le code."); backToLobby();
+    } else if(!established){
+      toast("Erreur : "+e.type);
+    }
   });
+}
+function connectToHost(code){
+  try{ hostConn=peer.connect(PREFIX+code,{reliable:true}); }catch(e){ return; }
+  hostConn.on("open",()=>{
+    established=true; reconnecting=false; reconnectAttempts=0;
+    hostConn.send({type:"join",name:myName});
+    $("home").classList.add("hidden");
+    $("room").classList.remove("hidden");
+    $("roomCode").textContent=code;
+    $("startBtn").classList.add("hidden");
+    $("qr").classList.add("hidden");
+    $("roomHint").textContent="Connecté ! En attente du lancement par l'hôte…";
+    saveSession(); updateURL();
+  });
+  hostConn.on("data",onClientData);
+  hostConn.on("close",()=>{ if(established) clientReconnectLoop(code); });
+  hostConn.on("error",()=>{ if(established) clientReconnectLoop(code); });
+}
+// Boucle de reconnexion (backoff) : relance le peer/canal jusqu'à retrouver l'hôte.
+function clientReconnectLoop(code){
+  if(reconnecting) return;
+  reconnecting=true; reconnectAttempts=0; toast("Reconnexion…");
+  attemptClient(code);
+}
+function attemptClient(code){
+  const wait=Math.min(16000,700*Math.pow(2,reconnectAttempts));
+  setTimeout(()=>{
+    if(!reconnecting) return;                 // reconnecté entre-temps
+    if(++reconnectAttempts>10){ reconnecting=false; toast("Hôte introuvable. Retour au menu."); backToLobby(); return; }
+    if(!peer||peer.destroyed){ startClientPeer(code); }
+    else { if(peer.disconnected){ try{peer.reconnect();}catch(e){} } connectToHost(code); }
+    if(reconnecting) attemptClient(code);     // planifie la tentative suivante au cas où
+  },wait);
 }
 function onClientData(d){
   if(d.type==="roster"){roster=d.roster;renderRoster();}
@@ -881,11 +1030,44 @@ function drawQR(code){
     colorDark:"#081826",colorLight:"#ffffff",correctLevel:QRCode.CorrectLevel.M});
 }
 
-// ----- Auto-join depuis QR (?join=CODE) -----
+// ----- Quitter la partie (efface la session persistée) -----
+$("leaveBtn").onclick=()=>{ backToLobby(); };
+
+// ----- Init : reprise auto de session, sinon auto-join depuis un lien (?g= / ?join=) -----
 window.addEventListener("load",()=>{
-  const m=new URLSearchParams(location.search).get("join");
-  if(m){$("joinCode").value=m.toUpperCase();$("name").focus();
-    toast("Entre ton pseudo puis Rejoindre");}
+  const params=new URLSearchParams(location.search);
+  const urlCode=(params.get("g")||params.get("join")||"").toUpperCase();
+  const sess=loadSession();
+  // Une session active existe et concerne bien cette partie -> on se reconnecte tout seul.
+  if(sess&&sess.code&&(!urlCode||urlCode===sess.code)){ resumeSession(sess); return; }
+  // Sinon, lien de partage : on pré-remplit le code pour rejoindre.
+  if(urlCode){
+    $("joinCode").value=urlCode; $("name").focus();
+    toast("Entre ton pseudo puis Rejoindre");
+  }
+});
+// Reprend une session sauvegardée après un reload / une fermeture de la PWA.
+function resumeSession(sess){
+  myName=sess.myName||"";
+  currentCode=sess.code;
+  isHost=!!sess.isHost;
+  clientPeerId=sess.clientPeerId||"";
+  toast("Reconnexion…");
+  if(isHost){
+    const g=loadGame();
+    if(g&&Array.isArray(g.players)) G=g;      // restaure le moteur chez l'hôte
+    startHostPeer(sess.code);
+  } else {
+    established=false;
+    if(!clientPeerId) clientPeerId=newClientId();
+    startClientPeer(sess.code);
+  }
+}
+// Si la PWA repasse au premier plan, on vérifie/relance la connexion au besoin.
+document.addEventListener("visibilitychange",()=>{
+  if(document.visibilityState!=="visible"||!currentCode) return;
+  if(peer&&peer.disconnected&&!peer.destroyed){ try{peer.reconnect();}catch(e){} }
+  if(!isHost&&established&&hostConn&&!hostConn.open){ clientReconnectLoop(currentCode); }
 });
 
 // ----- Service worker minimal (offline shell) -----
